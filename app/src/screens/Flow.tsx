@@ -17,7 +17,7 @@ import { NewCategory, NewProject, ProjectPicker } from "./Extras";
 import { fonts, houseColors, houseColorsFg, size, useColors } from "../theme";
 import type { AppConfig, Direction, Entry } from "../types";
 
-type Step = "house" | "unit" | "project" | "amount" | "category" | "method" | "whose" | "whoGot" | "review";
+type Step = "house" | "unit" | "amount" | "category" | "method" | "whose" | "whoGot" | "review";
 
 /** Projects still under way (a status like Done or Finished means it's over). */
 const isOpenProject = (status: string) => !/done|complete|finish|closed|cancel|termin|listo|cerrad/i.test(status);
@@ -69,8 +69,6 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
     const s: Step[] = ["house"];
     // Only ask "Which unit?" when the house really has more than one.
     if (!property || property.units.length > 1) s.push("unit");
-    // "Which project?" comes right after the house, but only when that house has one under way.
-    if (property && config.projects.some((p) => p.property === property.name && isOpenProject(p.status))) s.push("project");
     s.push("amount", "category", "method", direction === "Out" ? "whose" : "whoGot", "review");
     return s;
   }, [property, direction, config.projects]);
@@ -86,7 +84,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
     setStepIdx((i) => Math.min(i + 1, steps.length - 1));
   };
   const back = () => {
-    if (side) return setSide(side === "newProject" ? "project" : null);
+    if (side) return setSide(side === "newProject" && step !== "category" ? "project" : null);
     if (stepIdx === 0) {
       deletePhoto(draft.photoUri);
       return onExit();
@@ -165,24 +163,6 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
         onDone={(name) => {
           set({ project: name });
           setSide(null);
-          if (step === "project") next();
-        }}
-      />
-    );
-  }
-
-  if (step === "project") {
-    return (
-      <ProjectPicker
-        property={draft.property}
-        current={draft.project}
-        step={pos}
-        onlyOpen
-        onBack={back}
-        onNew={() => setSide("newProject")}
-        onPick={(name) => {
-          set({ project: name });
-          next();
         }}
       />
     );
@@ -333,8 +313,25 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
     const first = sorted.filter((x) => x.side === side || x.side === "both" || useCount("category", `${direction}|${x.name}`) > 0);
     const rest = sorted.filter((x) => !first.includes(x));
     const shown = allCats ? [...first, ...rest] : first;
+    const openProjects = property ? config.projects.filter((p) => p.property === property.name && isOpenProject(p.status)) : [];
     return (
       <Screen title={direction === "In" ? t.whatForIn : t.whatForOut} sub={`${money(draft.amount, draft.currency, lang)}`} step={pos} mood="happy" onBack={back}>
+        {/* Projects sit at the top so they're easy to see: tap one to file this under it (tap again to clear). */}
+        {property ? (
+          <View style={styles.projects}>
+            <Txt bold>{t.project}</Txt>
+            {openProjects.map((p) => (
+              <Tile
+                key={p.name}
+                label={p.name}
+                sub={[p.unit, p.status].filter(Boolean).join(" · ") || undefined}
+                selected={draft.project === p.name}
+                onPress={() => set({ project: draft.project === p.name ? "" : p.name })}
+              />
+            ))}
+            <BigButton label={`+ ${t.newProject}`} bg={c.grape} fg={c.grapeFg} height={size.tap} onPress={() => setSide("newProject")} />
+          </View>
+        ) : null}
         <View style={styles.grid}>
           {shown.map((cat) => (
             <Tile
@@ -618,6 +615,7 @@ export function canUndo(id: string): boolean {
 const styles = StyleSheet.create({
   grid: { flexDirection: "row", flexWrap: "wrap", gap: 12 },
   half: { flexGrow: 1, flexBasis: "45%" },
+  projects: { gap: 8, paddingBottom: 12, marginBottom: 4, borderBottomWidth: 1, borderColor: "#0001" },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginTop: 6 },
   cur: { minHeight: 52, minWidth: 76, paddingHorizontal: 14, borderWidth: size.border, borderRadius: 14, alignItems: "center", justifyContent: "center" },
   keypad: { flexDirection: "row", flexWrap: "wrap", gap: 10, justifyContent: "space-between" },
