@@ -28,6 +28,7 @@ import type { AppConfig, EntryInput, Env } from "./types";
 import { buildReport, driveFileName, FILES_HEADERS, FILES_TAB, filesRowValues, parseFiles, readUploadInfo, UPLOAD_MIME } from "./files";
 import { headerIndex } from "./sheet";
 import { kvMemo, setLockedHandler, type Memo } from "./lock";
+import { listProjects, projectCellWrites } from "./projects";
 
 export { SheetLock } from "./lock";
 
@@ -80,6 +81,7 @@ const WRITE_PATHS = new Set([
   "/v1/entries/delete",
   "/v1/categories",
   "/v1/projects",
+  "/v1/projects/update",
   "/v1/files",
   "/v1/recurring",
   "/v1/recurring/stop",
@@ -136,6 +138,8 @@ async function route(req: Request, env: Env, memo: Memo): Promise<Response> {
   if (path === "/v1/entries/delete" && req.method === "POST") return changeEntry(req, env, me, "delete");
   if (path === "/v1/categories" && req.method === "POST") return addCategory(req, env, me);
   if (path === "/v1/projects" && req.method === "POST") return addProject(req, env, me);
+  if (path === "/v1/projects" && req.method === "GET") return projectsOverview(env);
+  if (path === "/v1/projects/update" && req.method === "POST") return changeProject(req, env, me);
   if (path === "/v1/receipts" && req.method === "POST") return addReceipt(req, env, url);
   if (path === "/v1/rate" && req.method === "GET") return rate(env, url);
   if (path === "/v1/files" && req.method === "POST") return addFile(req, env, url, me, memo);
@@ -415,6 +419,37 @@ async function addProject(req: Request, env: Env, me: PhoneKey): Promise<Respons
   });
   const fresh = await getConfig(env, true);
   return json({ ok: true, project: fresh.projects.find((p) => p.name === name) ?? { name, property: property.name, unit, status: "In progress" }, config: fresh });
+}
+
+/** Every project with its house, status, notes and money so far. */
+async function projectsOverview(env: Env): Promise<Response> {
+  const [todo, log] = await batchGet(env, [`${quoteTab(TODO_TAB)}!A1:H1000`, `${quoteTab(MONEY_LOG)}!A1:P5000`]);
+  return json({ ok: true, projects: listProjects(todo, log) });
+}
+
+/** Renames a project (everywhere its name is used), or changes its status or notes on To-Do & Repairs. */
+async function changeProject(req: Request, env: Env, me: PhoneKey): Promise<Response> {
+  const body = (await req.json().catch(() => ({}))) as { name?: unknown; newName?: unknown; status?: unknown; notes?: unknown };
+  const name = cleanName(body.name, 120);
+  const newName = body.newName === undefined ? undefined : cleanName(body.newName, 80);
+  const status = body.status === undefined ? undefined : cleanName(body.status, 40);
+  const notes = body.notes === undefined ? undefined : cleanName(body.notes, 500);
+  if (!name) return oops(400, "invalid", "Pick a project.");
+  if (newName !== undefined && newName.length < 2) return oops(400, "invalid", "Please type a name for the project.");
+  const [todo, log] = await batchGet(env, [`${quoteTab(TODO_TAB)}!A1:H1000`, `${quoteTab(MONEY_LOG)}!A1:P5000`]);
+  const all = listProjects(todo, log);
+  const project = all.find((p) => p.name.toLowerCase() === name.toLowerCase());
+  if (!project) return oops(404, "not_found", "That project isn't in the sheet any more.");
+  if (newName && newName.toLowerCase() !== name.toLowerCase() && all.some((p) => p.name.toLowerCase() === newName.toLowerCase())) {
+    return oops(409, "exists", "Another project already has that name.");
+  }
+  const monthly = newName && newName !== project.name ? await readMonthly(env) : null;
+  const writes = projectCellWrites(todo, log, monthly, { name: project.name, newName, status, notes });
+  if (writes.length) await batchUpdate(env, writes);
+  console.log(`Project "${project.name}" changed by ${me.n}: ${writes.length} cells`);
+  const fresh = await getConfig(env, true);
+  const [todo2, log2] = writes.length ? await batchGet(env, [`${quoteTab(TODO_TAB)}!A1:H1000`, `${quoteTab(MONEY_LOG)}!A1:P5000`]) : [todo, log];
+  return json({ ok: true, projects: listProjects(todo2, log2), config: fresh });
 }
 
 async function myEntries(env: Env, me: PhoneKey): Promise<Response> {

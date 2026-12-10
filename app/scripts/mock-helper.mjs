@@ -61,6 +61,19 @@ const send = (res, status, body) => {
 };
 const readBody = (req) => new Promise((r) => { let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => r(b)); });
 
+function projectList() {
+  return config.projects.map((p) => {
+    const mine = rows.filter((r) => r.project === p.name);
+    const totals = [];
+    for (const r of mine) {
+      let t = totals.find((x) => x.currency === (r.currency || "USD"));
+      if (!t) totals.push((t = { currency: r.currency || "USD", in: 0, out: 0 }));
+      t[r.direction === "In" ? "in" : "out"] += Number(r.amount) || 0;
+    }
+    return { name: p.name, property: p.property, unit: p.unit, status: p.status, notes: p.notes ?? "", listed: !!p.property, entries: mine.length, totals };
+  });
+}
+
 http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (req.method === "OPTIONS") return send(res, 204, {});
@@ -121,6 +134,21 @@ http.createServer(async (req, res) => {
     config.categories.push(category);
     console.log("Category", category.name, "in", group);
     return send(res, 200, { ok: true, category, config });
+  }
+  if (url.pathname === "/v1/projects" && req.method === "GET") return send(res, 200, { ok: true, projects: projectList() });
+  if (url.pathname === "/v1/projects/update") {
+    const b = JSON.parse(await readBody(req));
+    const p = config.projects.find((x) => x.name === b.name);
+    if (!p) return send(res, 404, { ok: false, message: "That project isn't in the sheet any more." });
+    if (b.newName && config.projects.some((x) => x !== p && x.name.toLowerCase() === b.newName.toLowerCase())) return send(res, 409, { ok: false, message: "Another project already has that name." });
+    if (b.newName) {
+      for (const r of rows) if (r.project === p.name) r.project = b.newName;
+      p.name = b.newName;
+    }
+    if (b.status !== undefined) p.status = b.status;
+    if (b.notes !== undefined) p.notes = b.notes;
+    console.log("Project changed", b);
+    return send(res, 200, { ok: true, projects: projectList(), config });
   }
   if (url.pathname === "/v1/projects") {
     const p = JSON.parse(await readBody(req));

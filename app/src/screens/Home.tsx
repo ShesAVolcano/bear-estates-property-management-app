@@ -21,7 +21,7 @@ export function Home({
   onAddDoc,
   onHouse,
   onReports,
-  onAddProject,
+  onProjects,
   onMonthly,
 }: {
   onStart: (d: Direction) => void;
@@ -30,7 +30,7 @@ export function Home({
   onAddDoc: () => void;
   onHouse: (property: string) => void;
   onReports: () => void;
-  onAddProject: () => void;
+  onProjects: () => void;
   onMonthly: () => void;
 }) {
   const t = useT();
@@ -80,7 +80,7 @@ export function Home({
 
         <Sheet open={moreOpen} title={t.moreTitle} onClose={() => setMoreOpen(false)}>
           <BigButton label={t.addDocument} sub={t.addDocumentSub} icon="camera" bg={c.honey} fg={c.honeyFg} height={size.tap + 8} onPress={fromMore(onAddDoc)} />
-          <BigButton label={t.addProject} sub={t.addProjectSub} icon="gear" bg={c.surface} fg={c.ink} height={size.tap + 8} onPress={fromMore(onAddProject)} />
+          <BigButton label={t.projects} sub={t.projectsSub} icon="gear" bg={c.surface} fg={c.ink} height={size.tap + 8} onPress={fromMore(onProjects)} />
           <BigButton label={t.myEntries} icon="list" bg={c.sky} fg={c.skyFg} height={size.tap + 4} onPress={fromMore(onEntries)} />
           <BigButton label={t.monthlyTitle} sub={t.monthlyMenuSub} icon="list" bg={c.surface} fg={c.ink} height={size.tap + 8} onPress={fromMore(onMonthly)} />
           <BigButton label={t.reports} sub={t.reportsSub2} icon="print" bg={c.surface} fg={c.ink} height={size.tap + 8} onPress={fromMore(onReports)} />

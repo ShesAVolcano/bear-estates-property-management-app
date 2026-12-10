@@ -11,7 +11,7 @@ import { api, ApiError } from "./src/api";
 import { AddDoc, type DocPreset } from "./src/screens/AddDoc";
 import { Done } from "./src/screens/Done";
 import { House } from "./src/screens/House";
-import { AddProject } from "./src/screens/Projects";
+import { AddProject, ProjectsList } from "./src/screens/Projects";
 import { Reports } from "./src/screens/Reports";
 import { Monthly } from "./src/screens/Monthly";
 import { Entries } from "./src/screens/Entries";
@@ -34,8 +34,9 @@ type Route =
   | { name: "settings" }
   | { name: "addDoc"; preset: DocPreset; from: string; key: number }
   | { name: "house"; property: string }
-  | { name: "reports"; property: string; from: string; project?: string }
+  | { name: "reports"; property: string; from: string; project?: string; toProjects?: boolean }
   | { name: "addProject" }
+  | { name: "projects" }
   | { name: "monthly" };
 
 export default function App() {
@@ -118,11 +119,19 @@ export default function App() {
       <Reports
         initialProperty={route.property}
         initialProject={route.project}
-        onBack={() => setRoute(route.from ? { name: "house", property: route.from } : { name: "home" })}
+        onBack={() => setRoute(route.toProjects ? { name: "projects" } : route.from ? { name: "house", property: route.from } : { name: "home" })}
       />
     );
   } else if (route.name === "addProject") {
-    screen = <AddProject onExit={goHome} onDone={(project) => setRoute({ name: "reports", property: "", from: "", project })} />;
+    screen = <AddProject onExit={() => setRoute({ name: "projects" })} onDone={() => setRoute({ name: "projects" })} />;
+  } else if (route.name === "projects") {
+    screen = (
+      <ProjectsList
+        onBack={goHome}
+        onAdd={() => setRoute({ name: "addProject" })}
+        onReport={(project) => setRoute({ name: "reports", property: "", from: "", project, toProjects: true })}
+      />
+    );
   } else if (route.name === "monthly") {
     screen = <Monthly onBack={goHome} />;
   } else if (route.name === "settings") {
@@ -136,7 +145,7 @@ export default function App() {
         onAddDoc={() => setRoute({ name: "addDoc", preset: {}, from: "", key: Date.now() })}
         onHouse={(property) => setRoute({ name: "house", property })}
         onReports={() => setRoute({ name: "reports", property: "", from: "" })}
-        onAddProject={() => setRoute({ name: "addProject" })}
+        onProjects={() => setRoute({ name: "projects" })}
         onMonthly={() => setRoute({ name: "monthly" })}
       />
     );

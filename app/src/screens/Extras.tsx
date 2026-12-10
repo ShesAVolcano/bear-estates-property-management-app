@@ -10,7 +10,7 @@ import { getState, setState, useStore } from "../store";
 import { fonts, size, useColors } from "../theme";
 import type { Category, Direction, Project } from "../types";
 
-function useSaver() {
+export function useSaver() {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,7 +36,7 @@ const GROUP_LABELS: Record<string, { en: string; es: string }> = {
   Projects: { en: "Renovation projects", es: "Proyectos de renovación" },
 };
 
-function ErrorCard({ text }: { text: string }) {
+export function ErrorCard({ text }: { text: string }) {
   const c = useColors();
   if (!text) return null;
   return (

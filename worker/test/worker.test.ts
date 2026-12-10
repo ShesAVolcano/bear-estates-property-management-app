@@ -204,6 +204,33 @@ describe("worker", () => {
     expect(config.categoryGroups).toContain("Repairs");
   });
 
+  it("shows every project with its money so far", async () => {
+    const r = await worker.fetch(new Request("https://helper.test/v1/projects", { headers: { authorization: `Bearer ${await key()}` } }), env);
+    const { projects } = (await r.json()) as { projects: { name: string; listed: boolean; status: string; totals: unknown[]; entries: number }[] };
+    expect(projects.map((p) => [p.name, p.listed, p.status])).toEqual([
+      ["Kitchen remodel", true, "Planned"],
+      ["New Renter Move-In", false, ""],
+      ["Rent Ready", false, ""],
+    ]);
+    expect(projects[1].totals).toEqual([{ currency: "USD", in: 500, out: 0 }]);
+    expect(projects[2]).toMatchObject({ entries: 1, totals: [{ currency: "USD", in: 0, out: 123.45 }] });
+  });
+
+  it("changes a project's status and notes on To-Do & Repairs", async () => {
+    const r = await worker.fetch(post("/v1/projects/update", { name: "kitchen remodel", status: "Done", notes: "Finished early" }, await key()), env);
+    expect(r.status).toBe(200);
+    expect(cellsOf(writes[0])).toEqual({ "'To-Do & Repairs'!E6": "Done", "'To-Do & Repairs'!G6": "Finished early" });
+  });
+
+  it("renames a project everywhere its money is logged", async () => {
+    const k = await key();
+    const r = await worker.fetch(post("/v1/projects/update", { name: "Rent Ready", newName: "Make ready" }, k), env);
+    expect(r.status).toBe(200);
+    expect(cellsOf(writes[0])).toEqual({ "'Money Log'!J6": "Make ready" });
+    const clash = await worker.fetch(post("/v1/projects/update", { name: "Rent Ready", newName: "kitchen remodel" }, k), env);
+    expect(clash.status).toBe(409);
+  });
+
   it("adds a new category at the end of the Lists category list", async () => {
     const r = await worker.fetch(post("/v1/categories", { name: "  Pest   control ", group: "Repairs" }, await key()), env);
     expect(r.status).toBe(200);

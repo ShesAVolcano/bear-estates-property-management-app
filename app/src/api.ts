@@ -1,6 +1,18 @@
 import { HELPER_URL } from "./config";
 import type { AppConfig, Category, Entry, Project, Report, SheetFile } from "./types";
 
+/** A project with its money so far, for the Projects screen. */
+export interface ProjectInfo {
+  name: string;
+  property: string;
+  unit: string;
+  status: string;
+  notes: string;
+  listed: boolean;
+  entries: number;
+  totals: { currency: string; in: number; out: number }[];
+}
+
 /** A monthly entry from the sheet's "Monthly entries" tab. */
 export interface MonthlyRule {
   id: string;
@@ -70,6 +82,9 @@ export const api = {
     }),
   addProject: (key: string, p: { name: string; property: string; unit: string; details: string; date: string }) =>
     call<{ project: Project; config?: AppConfig; existed?: boolean }>("/v1/projects", { method: "POST", key, body: JSON.stringify(p) }),
+  projects: (key: string) => call<{ projects: ProjectInfo[] }>("/v1/projects", { key }),
+  changeProject: (key: string, p: { name: string; newName?: string; status?: string; notes?: string }) =>
+    call<{ projects: ProjectInfo[]; config?: AppConfig }>("/v1/projects/update", { method: "POST", key, body: JSON.stringify(p) }),
   monthly: (key: string) => call<{ rules: MonthlyRule[] }>("/v1/recurring", { key }),
   startMonthly: (key: string, entry: Omit<Entry, "photoUri">) =>
     call<{ row?: number; duplicate?: boolean }>("/v1/recurring", { method: "POST", key, body: JSON.stringify(entry) }),
