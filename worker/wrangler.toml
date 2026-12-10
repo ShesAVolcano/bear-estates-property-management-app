@@ -1,0 +1,40 @@
+# Bair Bear cloud helper (Cloudflare Worker).
+# Secrets are NOT stored here. Set them with `npx wrangler secret put <NAME>`:
+#   FAMILY_CODE            4-digit family code people type once
+#   TOKEN_SECRET           long random string used to sign phone keys
+#   GOOGLE_CLIENT_ID       OAuth client (Desktop app) from Google Cloud
+#   GOOGLE_CLIENT_SECRET
+#   GOOGLE_REFRESH_TOKEN   from `npm run google-auth`
+#   SHEET_ID               the long part of the Google Sheet's URL
+#   FAMILY_NAMES           names on the "Who are you?" screen, comma separated
+# The sheet id and the family's names are kept as secrets so they never appear in GitHub.
+name = "bair-bear-helper"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Drive folder for receipt photos (saved as folder / year / house). Not secret.
+# Leave blank and the helper makes a "Bair Bear Receipts" folder in My Drive on first use.
+RECEIPTS_FOLDER_ID = ""
+# Bump this number to sign every phone out (for example after changing FAMILY_CODE).
+TOKEN_VERSION = "1"
+
+# Small key-value store for duplicate protection, sign-in attempt limits and caches.
+# Create it with `npx wrangler kv namespace create BAIR_KV` and paste the id here.
+[[kv_namespaces]]
+binding = "BAIR_KV"
+id = "4b44e45870a7450581020416e97dd455"
+
+# Sheet writes run one at a time through this Durable Object, so two phones saving at the same
+# moment can never land on the same row.
+[[durable_objects.bindings]]
+name = "SHEET_LOCK"
+class_name = "SheetLock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SheetLock"]
+
+# Once a day at 14:00 UTC (early morning across the Americas): add the monthly entries that have come due.
+[triggers]
+crons = ["0 14 * * *"]

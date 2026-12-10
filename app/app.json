@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Bair Estates",
+    "slug": "bair-bear-money",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#14213D"
+    },
+    "ios": {
+      "bundleIdentifier": "com.bairfamily.bairbear",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.bairfamily.bairbear",
+      "adaptiveIcon": {
+        "backgroundColor": "#14213D",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-audio",
+      "expo-font",
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Bair Bear uses your photos so you can attach a receipt, a document or a unit photo.",
+          "cameraPermission": "Bair Bear uses the camera so you can snap a receipt, a document or a unit photo.",
+          "microphonePermission": false
+        }
+      ]
+    ]
+  }
+}

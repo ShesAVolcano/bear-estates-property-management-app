@@ -1,0 +1,8 @@
+# Copy to .dev.vars for `npm run dev`. Never commit .dev.vars.
+FAMILY_CODE=1234
+TOKEN_SECRET=change-me-to-a-long-random-string
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REFRESH_TOKEN=
+SHEET_ID=YOUR_GOOGLE_SHEET_ID
+FAMILY_NAMES=Sam,Jordan,Casey,Robin,Alex
