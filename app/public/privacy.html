@@ -17,7 +17,8 @@
 <p>Bair Estates is a private app for one family to keep the records of the properties they own. It is not offered to the public.</p>
 <p><strong>What it uses.</strong> With the owner's permission, the app's helper reads and writes one Google Sheet (the family's property records) and saves receipts, documents and unit photos to the owner's Google Drive. It uses Google's Sheets and Drive access only for that.</p>
 <p><strong>What it keeps.</strong> Entries, receipts, documents and photos go into that Google Sheet and Drive. Each phone also keeps its own copies until they are sent, and keeps document copies so they can be viewed offline. The helper keeps short-lived records to stop duplicates and repeated wrong family codes.</p>
-<p><strong>What it never does.</strong> It does not sell, share or advertise with any data, does not use it to train AI models, and does not send it anywhere except the family's own Google Sheet and Drive.</p>
+<p><strong>Reading receipts.</strong> When someone uses <em>Snap a receipt</em>, that photo (made smaller first) and the sheet's lists of houses and categories are sent to Anthropic's Claude service so it can suggest the amount, date, house and category. Anthropic handles it under its commercial API terms, which do not allow training its models on it. Nothing is saved until the person checks the suggestion and records it.</p>
+<p><strong>What it never does.</strong> It does not sell, share or advertise with any data, does not use it to train AI models, and does not send it anywhere except the family's own Google Sheet and Drive, and receipt photos to Claude to be read.</p>
 <p><strong>Removing access.</strong> The owner can remove the app's access at any time at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
 <p><a href="/">Back to Bair Estates</a></p>
 </main>

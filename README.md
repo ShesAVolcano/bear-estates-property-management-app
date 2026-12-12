@@ -15,6 +15,12 @@ The sheet stays the single source of truth.
 - **Money In / Money Out:** one question per screen: house → unit → project (only when the house has one under
   way) → amount → category → how it was paid → whose money → review. Every answer can be changed on the review
   screen. *More details* holds the note, a transfer fee and **Repeats every month**.
+- **Snap a receipt:** the big blue button under Money In and Money Out. Take a photo of a paper receipt, or
+  choose a screenshot (Wise, Venmo, Cash App, a bill, an e-mail). Bair Bear (Claude) reads it and fills in the
+  amount, currency, date, house, category, how it was paid and a short *What it was for* note, using only the
+  sheet's own houses and categories. Only what it couldn't tell is asked, then the usual check screen shows
+  everything to confirm before it's recorded. The photo is saved to Drive with the entry. If a photo can't be
+  read (or there's no signal) the person enters it the usual way and the photo stays with it.
 - **Undo:** after saving there are 10 seconds to undo. Nothing is sent before then.
 - **Works offline:** entries wait on the phone and send themselves when there is signal. A retry never adds a
   second row.
@@ -69,8 +75,15 @@ npx wrangler secret put FAMILY_CODE           # 6 to 8 digits
 npx wrangler secret put TOKEN_SECRET          # long random text, e.g. `openssl rand -hex 32`
 npx wrangler secret put SHEET_ID              # the long part of the sheet's address
 npx wrangler secret put FAMILY_NAMES          # the names people pick from, comma separated
+npx wrangler secret put ANTHROPIC_API_KEY     # optional: lets Bair Bear read receipt photos
 npx wrangler deploy
 ```
+
+**Receipt reading** uses Claude (`claude-opus-5-5`). Create a key at <https://platform.claude.com/> (Settings →
+API keys) and add a few dollars of credit; reading a receipt costs about 2 to 4 US cents. Each person can have
+up to 60 receipts read a day. Without the key, *Snap a receipt* still saves the photo and asks the questions
+as usual. The photo goes to Anthropic only to be read; under its API terms it isn't used for training. The privacy page
+says so too.
 
 Real names, the sheet id and the family code are secrets in Cloudflare only. They never go in this repository.
 

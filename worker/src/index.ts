@@ -29,6 +29,7 @@ import { buildReport, driveFileName, FILES_HEADERS, FILES_TAB, filesRowValues, p
 import { headerIndex } from "./sheet";
 import { kvMemo, setLockedHandler, type Memo } from "./lock";
 import { listProjects, projectCellWrites } from "./projects";
+import { MAX_SCAN_BYTES, SCAN_MIME, scanReceipt, ScanError, type ScanInput } from "./scan";
 
 export { SheetLock } from "./lock";
 
@@ -141,6 +142,7 @@ async function route(req: Request, env: Env, memo: Memo): Promise<Response> {
   if (path === "/v1/projects" && req.method === "GET") return projectsOverview(env);
   if (path === "/v1/projects/update" && req.method === "POST") return changeProject(req, env, me);
   if (path === "/v1/receipts" && req.method === "POST") return addReceipt(req, env, url);
+  if (path === "/v1/receipts/read" && req.method === "POST") return readReceipt(req, env, me);
   if (path === "/v1/rate" && req.method === "GET") return rate(env, url);
   if (path === "/v1/files" && req.method === "POST") return addFile(req, env, url, me, memo);
   if (path === "/v1/files" && req.method === "GET") return listFiles(env, url);
@@ -623,6 +625,50 @@ async function addReceipt(req: Request, env: Env, url: URL): Promise<Response> {
   const file = await uploadFile(env, houseFolder, name, mime, bytes);
   await env.BAIR_KV.put(`receipt:${id}`, file.webViewLink, { expirationTtl: 60 * 60 * 24 * 90 });
   return json({ ok: true, link: file.webViewLink });
+}
+
+/** How many receipts one person can have Bear read in a day (keeps the AI bill small). */
+const SCANS_PER_DAY = 60;
+
+/**
+ * Bear reads a receipt photo and suggests the entry. Nothing is saved: the phone shows the guess
+ * for the person to check, and the photo goes to Drive later with the entry, as usual.
+ */
+async function readReceipt(req: Request, env: Env, me: PhoneKey): Promise<Response> {
+  if (!env.ANTHROPIC_API_KEY) return oops(503, "no_ai", "Receipt reading is not set up yet.");
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  const image = typeof body?.image === "string" ? body.image.replace(/^data:[^,]*,/, "").replace(/\s+/g, "") : "";
+  const mime = typeof body?.mime === "string" ? body.mime : "";
+  if (!(SCAN_MIME as readonly string[]).includes(mime)) return oops(415, "bad_type", "Bear can read JPEG, PNG or WebP photos.");
+  if (!image || !/^[A-Za-z0-9+/]+=*$/.test(image)) return oops(400, "invalid", "Missing photo.");
+  if ((image.length * 3) / 4 > MAX_SCAN_BYTES) return oops(413, "too_big", "That photo is too big.");
+
+  const today = typeof body?.today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.today) ? body.today : new Date().toISOString().slice(0, 10);
+  const countKey = `scans:${me.n}:${today}`;
+  const used = Number((await env.BAIR_KV.get(countKey)) ?? 0);
+  if (used >= SCANS_PER_DAY) return oops(429, "too_many_scans", "That's a lot of receipts for one day. Please type the rest in.");
+  await env.BAIR_KV.put(countKey, String(used + 1), { expirationTtl: 60 * 60 * 48 });
+
+  const config = await getConfig(env);
+  const names = familyNames(env);
+  const person = typeof body?.person === "string" && names.includes(body.person) ? body.person : me.n;
+  const input: ScanInput = {
+    image,
+    mime,
+    direction: body?.direction === "In" || body?.direction === "Out" ? body.direction : "",
+    lang: body?.lang === "es" ? "es" : "en",
+    today,
+    person,
+    usualHouses: Array.isArray(body?.usualHouses)
+      ? body.usualHouses.filter((h): h is string => typeof h === "string" && config.properties.some((p) => p.name === h)).slice(0, 3)
+      : [],
+  };
+  try {
+    return json({ ok: true, guess: await scanReceipt(env.ANTHROPIC_API_KEY, config, input) });
+  } catch (err) {
+    if (err instanceof ScanError) return oops(err.code === "busy" ? 503 : err.code === "no_ai" ? 503 : 422, err.code, err.message);
+    throw err;
+  }
 }
 
 /**
