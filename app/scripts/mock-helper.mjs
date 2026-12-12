@@ -157,6 +157,22 @@ http.createServer(async (req, res) => {
     console.log("Project", project.name, "at", p.property, p.unit, "-", p.details);
     return send(res, 200, { ok: true, project, config });
   }
+  if (url.pathname === "/v1/receipts/read") {
+    // A pretend reading: a hardware-store receipt for Lake Cottage. Set MOCK_SCAN=fail to try the "couldn't read" path.
+    const body = JSON.parse((await readBody(req)) || "{}");
+    console.log("Read receipt", `${Math.round(((body.image ?? "").length * 3) / 4 / 1024)} KB`, body.mime, "usual:", body.usualHouses);
+    await new Promise((r) => setTimeout(r, 1500));
+    if (process.env.MOCK_SCAN === "fail") return send(res, 422, { ok: false, code: "unreadable", message: "That photo can't be read." });
+    return send(res, 200, {
+      ok: true,
+      guess: {
+        readable: true, direction: process.env.MOCK_SCAN === "ask" ? "" : "Out", property: "Lake Cottage", unit: "", amount: 63.2, currency: "USD",
+        date: new Date(Date.now() - 86400000).toISOString().slice(0, 10), category: "Repairs / maintenance", paymentMethod: "Card", project: "",
+        merchant: "Ace Hardware", whatFor: "Porch light bulbs and outdoor fixture, Ace Hardware",
+        why: "A hardware store receipt, so I put it under Repairs for Lake Cottage.",
+      },
+    });
+  }
   if (url.pathname === "/v1/receipts") {
     await readBody(req);
     return send(res, 200, { ok: true, link: "https://drive.google.com/file/d/mock/view" });

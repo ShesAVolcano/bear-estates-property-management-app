@@ -1,5 +1,5 @@
 import { HELPER_URL } from "./config";
-import type { AppConfig, Category, Entry, Project, Report, SheetFile } from "./types";
+import type { AppConfig, Category, Direction, Entry, Project, Report, SheetFile } from "./types";
 
 /** A project with its money so far, for the Projects screen. */
 export interface ProjectInfo {
@@ -39,13 +39,13 @@ export class ApiError extends Error {
 export const isTemporary = (e: unknown) =>
   !(e instanceof ApiError) || e.status >= 500 || e.status === 429 || e.code === "network";
 
-async function call<T>(path: string, init: RequestInit & { key?: string } = {}): Promise<T> {
+async function call<T>(path: string, init: RequestInit & { key?: string; timeoutMs?: number } = {}): Promise<T> {
   if (!HELPER_URL) throw new ApiError("setup", "The helper address is not set in the app.", 0);
   const headers = new Headers(init.headers);
   if (init.key) headers.set("authorization", `Bearer ${init.key}`);
   if (init.body && typeof init.body === "string") headers.set("content-type", "application/json");
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20_000);
+  const timer = setTimeout(() => ctrl.abort(), init.timeoutMs ?? 20_000);
   let res: Response;
   try {
     res = await fetch(`${HELPER_URL}${path}`, { ...init, headers, signal: ctrl.signal });
@@ -98,6 +98,9 @@ export const api = {
     call<{ files: SheetFile[] }>(`/v1/files?${new URLSearchParams({ property })}`, { key }),
   report: (key: string, property: string, year: number, month: number, project = "") =>
     call<{ report: Report }>(`/v1/report?${new URLSearchParams({ property, project, year: String(year), month: String(month) })}`, { key }),
+  /** Bair Bear reads a receipt photo and suggests the entry. Nothing is saved. */
+  readReceipt: (key: string, body: ScanRequest) =>
+    call<{ guess: ScanGuess }>("/v1/receipts/read", { method: "POST", key, body: JSON.stringify(body), timeoutMs: 75_000 }),
   rate: (key: string, from: string, to: string) => call<{ rate: number }>(`/v1/rate?from=${from}&to=${to}`, { key }),
   receiptUrl: (e: Entry) =>
     `${HELPER_URL}/v1/receipts?${new URLSearchParams({
@@ -107,6 +110,34 @@ export const api = {
       currency: e.currency,
     })}`,
 };
+
+/** What the phone sends to have a receipt read. `image` is base64 without a data: prefix. */
+export interface ScanRequest {
+  image: string;
+  mime: string;
+  direction: Direction | "";
+  lang: string;
+  today: string;
+  person: string;
+  usualHouses: string[];
+}
+
+/** Bair Bear's suggestion: each field is one of the sheet's own choices, or "" when unsure. */
+export interface ScanGuess {
+  readable: boolean;
+  direction: Direction | "";
+  property: string;
+  unit: string;
+  amount: number;
+  currency: string;
+  date: string;
+  category: string;
+  paymentMethod: string;
+  project: string;
+  merchant: string;
+  whatFor: string;
+  why: string;
+}
 
 export interface SheetEntry {
   row: number;

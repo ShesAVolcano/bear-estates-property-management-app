@@ -14,6 +14,7 @@ import { play, tap } from "../sounds";
 import { byUse, getState, noteUse, upsertOutbox, useCount, useStore } from "../store";
 import { schedule } from "../sync";
 import { NewCategory, NewProject, ProjectPicker } from "./Extras";
+import type { ScanPrefill } from "./Scan";
 import { fonts, houseColors, houseColorsFg, size, useColors } from "../theme";
 import type { AppConfig, Direction, Entry } from "../types";
 
@@ -25,7 +26,18 @@ const isOpenProject = (status: string) => !/done|complete|finish|closed|cancel|t
 const FEE_METHODS = ["wise", "paypal", "card", "bank transfer"];
 const UNDO_SECONDS = 10;
 
-export function Flow({ direction, onExit, onSaved }: { direction: Direction; onExit: () => void; onSaved: (id: string) => void }) {
+export function Flow({
+  direction,
+  prefill,
+  onExit,
+  onSaved,
+}: {
+  direction: Direction;
+  /** After "Snap a receipt": what Bair Bear read. Only the questions it couldn't answer are asked. */
+  prefill?: ScanPrefill;
+  onExit: () => void;
+  onSaved: (id: string) => void;
+}) {
   const t = useT();
   const c = useColors();
   const config = useStore((s) => s.config) as AppConfig;
@@ -34,29 +46,52 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
   const lang = settings.lang;
   const me = settings.onBehalfOf || session.name;
 
-  const [id] = useState(() => randomUUID());
-  const [draft, setDraft] = useState<Entry>({
-    id,
-    date: isoDate(),
-    direction,
-    property: "",
-    unit: "",
-    category: "",
-    amount: 0,
-    currency: HOME_CURRENCY,
-    paymentMethod: "",
-    person: me,
-    whose: "",
-    whatFor: "",
-    project: "",
-    fee: null,
-    receiptLink: "",
-    onBehalfOf: settings.onBehalfOf,
+  const scanned = !!prefill;
+  const [draft, setDraft] = useState<Entry>(() => {
+    const p: Partial<Entry> = prefill?.entry ?? {};
+    const house = config.properties.find((h) => h.name === p.property);
+    const unit = house?.units.find((u) => u.name === p.unit);
+    return {
+      id: p.id ?? randomUUID(),
+      date: p.date || isoDate(),
+      direction,
+      property: p.property ?? "",
+      unit: p.unit ?? "",
+      category: p.category ?? "",
+      amount: p.amount ?? 0,
+      currency: p.currency || unit?.currency || house?.currency || HOME_CURRENCY,
+      paymentMethod: p.paymentMethod ?? "",
+      person: me,
+      whose: "",
+      whatFor: p.whatFor ?? "",
+      project: p.project ?? "",
+      fee: null,
+      receiptLink: "",
+      onBehalfOf: settings.onBehalfOf,
+      photoUri: p.photoUri,
+    };
   });
-  const [amountText, setAmountText] = useState("");
+  const [amountText, setAmountText] = useState(() => (prefill?.entry.amount ? String(prefill.entry.amount) : ""));
   const [feeText, setFeeText] = useState("");
   const [allCats, setAllCats] = useState(false);
-  const [stepIdx, setStepIdx] = useState(0);
+  const stepsFor = (d: Entry): Step[] => {
+    const house = config.properties.find((p) => p.name === d.property);
+    const s: Step[] = ["house"];
+    // Only ask "Which unit?" when the house really has more than one.
+    if (!house || house.units.length > 1) s.push("unit");
+    s.push("amount", "category", "method", direction === "Out" ? "whose" : "whoGot", "review");
+    return s;
+  };
+  // After a receipt was read, a question counts as answered once it has an answer. "Who received it"
+  // starts as the person themselves; "whose money" always needs asking.
+  const answered = (step: Step, d: Entry) =>
+    ({ house: !!d.property, unit: !!d.unit, amount: d.amount > 0, category: !!d.category, method: !!d.paymentMethod, whose: !!d.whose, whoGot: !!d.person, review: false })[step];
+  const firstOpen = (d: Entry, after = -1) => {
+    const list = stepsFor(d);
+    const i = list.findIndex((s, n) => n > after && (s === "review" || !answered(s, d)));
+    return i < 0 ? list.length - 1 : i;
+  };
+  const [stepIdx, setStepIdx] = useState(() => (scanned ? firstOpen(draft) : 0));
   const [returnToReview, setReturnToReview] = useState(false);
   const [rate, setRate] = useState<number | null>(null);
   const [details, setDetails] = useState(false);
@@ -65,23 +100,26 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
   const [side, setSide] = useState<null | "newCategory" | "project" | "newProject">(null);
 
   const property = config.properties.find((p) => p.name === draft.property);
-  const steps: Step[] = useMemo(() => {
-    const s: Step[] = ["house"];
-    // Only ask "Which unit?" when the house really has more than one.
-    if (!property || property.units.length > 1) s.push("unit");
-    s.push("amount", "category", "method", direction === "Out" ? "whose" : "whoGot", "review");
-    return s;
-  }, [property, direction, config.projects]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const steps: Step[] = useMemo(() => stepsFor(draft), [property, direction, config.projects]);
   const step = steps[Math.min(stepIdx, steps.length - 1)];
 
   const set = (patch: Partial<Entry>) => setDraft((d) => ({ ...d, ...patch }));
   const go = (to: Step) => setStepIdx(steps.indexOf(to));
-  const next = () => {
+  /** On to the next question. `d` is the entry with the answer just given (state updates later). */
+  const next = (d: Entry = draft) => {
     if (returnToReview) {
       setReturnToReview(false);
-      return go("review");
+      return setStepIdx(stepsFor(d).indexOf("review"));
     }
+    if (scanned) return setStepIdx(firstOpen(d, stepsFor(d).indexOf(step)));
     setStepIdx((i) => Math.min(i + 1, steps.length - 1));
+  };
+  /** Records an answer and moves on. */
+  const answer = (patch: Partial<Entry>) => {
+    const d = { ...draft, ...patch };
+    setDraft(d);
+    next(d);
   };
   const back = () => {
     if (side) return setSide(side === "newProject" && step !== "category" ? "project" : null);
@@ -124,6 +162,8 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
   const where = [draft.property, draft.unit && draft.unit !== config.sharedUnitLabel ? draft.unit : ""].filter(Boolean).join(", ");
   const colors = houseColors(c);
   const colorsFg = houseColorsFg(c);
+  // After a receipt was read, each remaining question reminds the person which receipt it's about.
+  const scanSub = scanned && draft.amount ? [money(draft.amount, draft.currency, lang), draft.whatFor].filter(Boolean).join(" · ") : undefined;
 
   if (side === "newCategory") {
     return (
@@ -132,8 +172,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
         onBack={back}
         onDone={(cat) => {
           setSide(null);
-          set({ category: cat.name });
-          next();
+          answer({ category: cat.name });
         }}
       />
     );
@@ -170,7 +209,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
 
   if (step === "house") {
     return (
-      <Screen title={t.whichHouse} step={pos} mood="happy" onBack={back}>
+      <Screen title={t.whichHouse} sub={scanSub} step={pos} mood="happy" onBack={back}>
         <View style={styles.grid}>
           {byUse(config.properties, "property", (p) => p.name).map((p) => (
             <Tile
@@ -185,14 +224,21 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
                 const changed = draft.property !== p.name;
                 // A one-unit house fills its unit in by itself; the unit step is skipped.
                 const only = p.units.length === 1 ? p.units[0] : null;
-                set({
+                // A currency read off the receipt stays; otherwise the house's own currency.
+                const keepCurrency = !changed || (scanned && !!prefill?.entry.currency);
+                const d: Entry = {
+                  ...draft,
                   property: p.name,
                   unit: only ? only.name : changed ? "" : draft.unit,
-                  currency: changed ? only?.currency || p.currency || HOME_CURRENCY : draft.currency,
-                });
+                  currency: keepCurrency ? draft.currency : only?.currency || p.currency || HOME_CURRENCY,
+                  // A project belongs to one house.
+                  project: changed && draft.project && !config.projects.some((x) => x.name === draft.project && (!x.property || x.property === p.name)) ? "" : draft.project,
+                };
+                setDraft(d);
                 // A new house may change which steps exist, so always continue in order from here.
                 setReturnToReview(false);
-                setStepIdx(1);
+                if (scanned) setStepIdx(firstOpen(d, 0));
+                else setStepIdx(1);
               }}
             />
           ))}
@@ -210,20 +256,14 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
             label={u.name}
             sub={u.tenant || undefined}
             selected={draft.unit === u.name}
-            onPress={() => {
-              set({ unit: u.name, currency: u.currency || draft.currency });
-              next();
-            }}
+            onPress={() => answer({ unit: u.name, currency: scanned && prefill?.entry.currency ? draft.currency : u.currency || draft.currency })}
           />
         ))}
         <Tile
           label={t.wholeProperty}
           sub={config.sharedUnitLabel}
           selected={draft.unit === config.sharedUnitLabel}
-          onPress={() => {
-            set({ unit: config.sharedUnitLabel });
-            next();
-          }}
+          onPress={() => answer({ unit: config.sharedUnitLabel })}
         />
       </Screen>
     );
@@ -244,10 +284,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
             bg={c.honey}
             fg={c.honeyFg}
             disabled={!amount}
-            onPress={() => {
-              set({ amount: amount ?? 0 });
-              next();
-            }}
+            onPress={() => answer({ amount: amount ?? 0 })}
           />
         }
       >
@@ -339,10 +376,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
               label={cat.name}
               style={styles.half}
               selected={draft.category === cat.name}
-              onPress={() => {
-                set({ category: cat.name });
-                next();
-              }}
+              onPress={() => answer({ category: cat.name })}
             />
           ))}
         </View>
@@ -354,7 +388,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
 
   if (step === "method") {
     return (
-      <Screen title={t.howMoved} step={pos} mood="happy" onBack={back}>
+      <Screen title={t.howMoved} sub={scanSub} step={pos} mood="happy" onBack={back}>
         <View style={styles.grid}>
           {byUse(config.paymentMethods, "method", (m) => m).map((m) => (
             <Tile
@@ -362,10 +396,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
               label={m}
               style={styles.half}
               selected={draft.paymentMethod === m}
-              onPress={() => {
-                set({ paymentMethod: m });
-                next();
-              }}
+              onPress={() => answer({ paymentMethod: m })}
             />
           ))}
         </View>
@@ -375,9 +406,9 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
 
   if (step === "whose") {
     return (
-      <Screen title={t.whoPaid} step={pos} mood="count" onBack={back}>
-        <Tile label={t.myPocket} sub={`${me} · ${t.myPocketSub}`} selected={draft.whose === "own"} onPress={() => { set({ whose: "own", person: me }); next(); }} />
-        <Tile label={t.propertyMoney} sub={t.propertyMoneySub} selected={draft.whose === "property"} onPress={() => { set({ whose: "property", person: me }); next(); }} />
+      <Screen title={t.whoPaid} sub={scanSub} step={pos} mood="count" onBack={back}>
+        <Tile label={t.myPocket} sub={`${me} · ${t.myPocketSub}`} selected={draft.whose === "own"} onPress={() => answer({ whose: "own", person: me })} />
+        <Tile label={t.propertyMoney} sub={t.propertyMoneySub} selected={draft.whose === "property"} onPress={() => answer({ whose: "property", person: me })} />
       </Screen>
     );
   }
@@ -385,10 +416,10 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
   if (step === "whoGot") {
     const names = byUse(Array.from(new Set([me, ...config.familyNames])), "person", (n) => n);
     return (
-      <Screen title={t.whoGot} step={pos} mood="happy" onBack={back}>
+      <Screen title={t.whoGot} sub={scanSub} step={pos} mood="happy" onBack={back}>
         <View style={styles.grid}>
           {names.map((n) => (
-            <Tile key={n} label={n} style={styles.half} selected={draft.person === n} onPress={() => { set({ person: n }); next(); }} />
+            <Tile key={n} label={n} style={styles.half} selected={draft.person === n} onPress={() => answer({ person: n })} />
           ))}
         </View>
       </Screen>
@@ -432,6 +463,16 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
       speak={[t.checkIt, ...summary.map(([k, v]) => `${k}: ${v}`)].join(". ")}
       footer={<BigButton label={t.sendIt} icon="send" bg={c.honey} fg={c.honeyFg} sound={null} onPress={send} />}
     >
+      {scanned && prefill?.why ? (
+        <Card style={{ flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: c.honey }}>
+          <Bear mood="read" size={56} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Txt bold style={{ color: c.honeyFg }}>{t.scanBearSays}</Txt>
+            <Txt style={{ color: c.honeyFg, fontSize: size.small + 1 }}>{prefill.why}</Txt>
+            <Txt style={{ color: c.honeyFg, fontSize: size.small }}>{t.scanCheck}</Txt>
+          </View>
+        </Card>
+      ) : null}
       <Card style={{ gap: 4, padding: 0 }}>
         {summary.map(([k, v, s], i) => (
           <Pressable
@@ -486,6 +527,22 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
         ))}
       </View>
       </Sheet>
+
+      {scanned ? (
+        <>
+          <Txt bold>{t.whatFor}</Txt>
+          <TextInput
+            value={draft.whatFor}
+            onChangeText={(v) => set({ whatFor: v })}
+            placeholder={t.notePlaceholder}
+            placeholderTextColor={c.inkSoft}
+            accessibilityLabel={t.whatFor}
+            multiline
+            maxLength={500}
+            style={[styles.input, { borderColor: c.ink, backgroundColor: c.surface, color: c.ink }]}
+          />
+        </>
+      ) : null}
 
       <Txt bold>{t.receipt}</Txt>
       {draft.photoUri ? (
@@ -564,8 +621,8 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
         <Txt bold style={{ color: draft.project ? c.grapeFg : c.sky, fontSize: size.small }}>{t.change}</Txt>
       </Pressable>
 
-      <Txt bold>{t.note}</Txt>
-      <TextInput
+      {!scanned ? <Txt bold>{t.note}</Txt> : null}
+      {!scanned ? <TextInput
         value={draft.whatFor}
         onChangeText={(v) => set({ whatFor: v })}
         placeholder={t.notePlaceholder}
@@ -573,7 +630,7 @@ export function Flow({ direction, onExit, onSaved }: { direction: Direction; onE
         multiline
         maxLength={500}
         style={[styles.input, { borderColor: c.ink, backgroundColor: c.surface, color: c.ink }]}
-      />
+      /> : null}
 
       {showFee ? (
         <>

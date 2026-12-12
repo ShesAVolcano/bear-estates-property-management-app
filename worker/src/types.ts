@@ -10,6 +10,8 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_REFRESH_TOKEN: string;
+  /** Optional: lets Bair Bear read receipt photos (Claude). Without it, the receipt button still saves the photo. */
+  ANTHROPIC_API_KEY?: string;
   BAIR_KV: KVNamespace;
   /** Runs sheet writes one at a time (optional so tests can run without it). */
   SHEET_LOCK?: DurableObjectNamespace;

@@ -17,6 +17,7 @@ import { Monthly } from "./src/screens/Monthly";
 import { Entries } from "./src/screens/Entries";
 import { Flow } from "./src/screens/Flow";
 import { Home } from "./src/screens/Home";
+import { Scan, type ScanPrefill } from "./src/screens/Scan";
 import { Settings } from "./src/screens/Settings";
 import { Welcome } from "./src/screens/Welcome";
 import { startPwa } from "./src/pwa";
@@ -28,7 +29,8 @@ import type { Direction } from "./src/types";
 
 type Route =
   | { name: "home" }
-  | { name: "flow"; direction: Direction; key: number }
+  | { name: "flow"; direction: Direction; key: number; prefill?: ScanPrefill }
+  | { name: "scan"; photoUri: string; id: string; key: number }
   | { name: "done"; id: string; direction: Direction }
   | { name: "entries" }
   | { name: "settings" }
@@ -85,8 +87,19 @@ export default function App() {
       <Flow
         key={route.key}
         direction={route.direction}
+        prefill={route.prefill}
         onExit={goHome}
         onSaved={(id) => setRoute({ name: "done", id, direction: route.direction })}
+      />
+    );
+  } else if (route.name === "scan") {
+    screen = (
+      <Scan
+        key={route.key}
+        id={route.id}
+        photoUri={route.photoUri}
+        onExit={goHome}
+        onReady={(direction, prefill) => setRoute({ name: "flow", direction, prefill, key: Date.now() })}
       />
     );
   } else if (route.name === "done") {
@@ -140,6 +153,7 @@ export default function App() {
     screen = (
       <Home
         onStart={(direction) => setRoute({ name: "flow", direction, key: Date.now() })}
+        onScan={(photoUri, id) => setRoute({ name: "scan", photoUri, id, key: Date.now() })}
         onEntries={() => setRoute({ name: "entries" })}
         onSettings={() => setRoute({ name: "settings" })}
         onAddDoc={() => setRoute({ name: "addDoc", preset: {}, from: "", key: Date.now() })}

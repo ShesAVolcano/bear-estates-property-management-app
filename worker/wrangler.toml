@@ -7,6 +7,7 @@
 #   GOOGLE_REFRESH_TOKEN   from `npm run google-auth`
 #   SHEET_ID               the long part of the Google Sheet's URL
 #   FAMILY_NAMES           names on the "Who are you?" screen, comma separated
+#   ANTHROPIC_API_KEY      optional: Claude key so Bair Bear can read receipt photos
 # The sheet id and the family's names are kept as secrets so they never appear in GitHub.
 name = "bair-bear-helper"
 main = "src/index.ts"

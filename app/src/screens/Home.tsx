@@ -10,12 +10,16 @@ import { money } from "../format";
 import { useT } from "../hooks";
 import { byUse, useStore } from "../store";
 import { applyUpdate, useUpdateReady } from "../pwa";
+import { randomUUID } from "expo-crypto";
+import { getReceiptPhoto } from "../photos";
+import { play } from "../sounds";
 import { syncNowForced } from "../sync";
 import { fonts, houseColors, houseColorsFg, size, useColors } from "../theme";
 import type { Direction } from "../types";
 
 export function Home({
   onStart,
+  onScan,
   onEntries,
   onSettings,
   onAddDoc,
@@ -25,6 +29,8 @@ export function Home({
   onMonthly,
 }: {
   onStart: (d: Direction) => void;
+  /** A receipt photo was taken or chosen: Bair Bear reads it next. */
+  onScan: (photoUri: string, id: string) => void;
   onEntries: () => void;
   onSettings: () => void;
   onAddDoc: () => void;
@@ -46,6 +52,16 @@ export function Home({
   const colorsFg = houseColorsFg(c);
   const updateReady = useUpdateReady();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [snapOpen, setSnapOpen] = useState(false);
+  // The picker opens straight from the tap (browsers only allow that), then Bear reads the photo.
+  const snap = (source: "camera" | "library") => async () => {
+    setSnapOpen(false);
+    const id = randomUUID();
+    const uri = await getReceiptPhoto(source, id);
+    if (!uri) return;
+    play("snap");
+    onScan(uri, id);
+  };
   // Close the drawer first, then open the screen, so Back returns to a tidy Home.
   const fromMore = (fn: () => void) => () => {
     setMoreOpen(false);
@@ -76,6 +92,12 @@ export function Home({
         <GoldRule />
         <BigButton label={t.moneyIn} icon="up" bg={c.in} fg={c.inFg} onPress={() => onStart("In")} />
         <BigButton label={t.moneyOut} icon="down" bg={c.out} fg={c.outFg} onPress={() => onStart("Out")} />
+        <BigButton label={t.snapReceipt} sub={t.snapReceiptSub} icon="camera" bg={c.sky} fg={c.skyFg} onPress={() => setSnapOpen(true)} />
+
+        <Sheet open={snapOpen} title={t.snapTitle} onClose={() => setSnapOpen(false)}>
+          <BigButton label={t.snapTake} icon="camera" bg={c.sky} fg={c.skyFg} height={size.tap + 16} sound={null} onPress={snap("camera")} />
+          <BigButton label={t.snapChoose} sub={t.snapChooseSub} icon="image" bg={c.surface} fg={c.ink} height={size.tap + 16} onPress={snap("library")} />
+        </Sheet>
         <BigButton label={t.more} sub={t.moreSub} icon="list" bg={c.surface} fg={c.ink} height={size.tap + 12} onPress={() => setMoreOpen(true)} />
 
         <Sheet open={moreOpen} title={t.moreTitle} onClose={() => setMoreOpen(false)}>
